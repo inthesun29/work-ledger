@@ -454,6 +454,9 @@ func TestResponsiveLayout(t *testing.T) {
 	if strings.Contains(page, "navbar-toggler") {
 		t.Fatal("top menu toggler should be replaced by the bottom tab bar")
 	}
+	if !strings.Contains(page, `class="wl-top-menu-btn d-lg-none d-print-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#wl-more"`) {
+		t.Fatal("mobile top bar should have a menu button opening the 更多 sheet")
+	}
 	_, page = admin.get("/records/create")
 	if !strings.Contains(page, `class="wl-savebar d-lg-none`) {
 		t.Fatal("record form should have the mobile save bar")

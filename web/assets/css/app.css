@@ -37,7 +37,12 @@
 .wl-user-actions a { color: rgba(255, 255, 255, .7); }
 .wl-user-actions a:hover { color: #fff; }
 .wl-date-chip { pointer-events: none; }
-#sidebar-menu { display: flex; flex-direction: column; }
+/* 电脑端左侧栏菜单竖向排列；手机上菜单保持收起（由顶部按钮 / 底部“更多”打开弹出菜单） */
+@media (min-width: 992px) {
+    #sidebar-menu { display: flex; flex-direction: column; }
+}
+.wl-top-menu-btn { margin-left: auto; color: rgba(255, 255, 255, .85); font-size: 1.5rem; padding: .25rem .5rem; background: none; border: 0; line-height: 1; }
+.wl-top-menu-btn:hover, .wl-top-menu-btn:focus { color: #fff; }
 
 /* 提示 */
 .wl-flash-stack { margin-bottom: 1rem; }

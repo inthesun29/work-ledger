@@ -21,6 +21,7 @@
                 <span class="wl-brand-mark">{{icon "ledger"}}</span>
                 <span class="wl-brand-copy"><strong>{{.App.Name}}</strong><small>WORK LEDGER</small></span>
             </a>
+            <button class="wl-top-menu-btn d-lg-none d-print-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#wl-more" aria-controls="wl-more" aria-label="打开菜单">{{icon "menu"}}</button>
             <div class="collapse navbar-collapse" id="sidebar-menu">
                 <ul class="navbar-nav pt-lg-3">
                     {{template "menu-items" (dict "Mode" "side" "P" .)}}
