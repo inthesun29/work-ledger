@@ -94,7 +94,7 @@ ASSET="work-ledger-linux-${ARCH}"
 BIN="${WL_HOME}/bin/work-ledger"
 
 if [ -z "$MIRROR_URL" ]; then
-  case "$BASE_URL" in https://github.com/*) MIRROR_URL="https://github.tool.do/${BASE_URL#https://github.com/}" ;; esac
+  case "$BASE_URL" in https://github.com/*) MIRROR_URL="https://gh.tool.do/${BASE_URL#https://github.com/}" ;; esac
 fi
 
 fetch() { # url 输出文件

@@ -337,7 +337,7 @@ func (c *Ctl) mirrorBase() string {
 	}
 	base := c.Cfg.App.UpdateBaseURL
 	if strings.HasPrefix(base, "https://github.com/") {
-		return "https://github.tool.do/" + strings.TrimPrefix(base, "https://github.com/")
+		return "https://gh.tool.do/" + strings.TrimPrefix(base, "https://github.com/")
 	}
 	return ""
 }

@@ -55,7 +55,7 @@ if (-not [Environment]::Is64BitOperatingSystem) { Die '仅支持 64 位 Windows�
 $Asset = 'work-ledger-windows-amd64.exe'
 $Bin = Join-Path $HomeDir 'bin\work-ledger.exe'
 if (-not $MirrorUrl -and $BaseUrl -like 'https://github.com/*') {
-    $MirrorUrl = 'https://github.tool.do/' + $BaseUrl.Substring('https://github.com/'.Length)
+    $MirrorUrl = 'https://gh.tool.do/' + $BaseUrl.Substring('https://github.com/'.Length)
 }
 function ReleasePath($file) {
     if ($Version -eq 'latest') { "/releases/latest/download/$file" } else { "/releases/download/$Version/$file" }
