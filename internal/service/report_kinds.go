@@ -185,25 +185,22 @@ func summaryJSON(s ReportSummary, dropDay bool) string {
 	return prettyOrdered(raw, "by_employee")
 }
 
-// BuildPrompt 生成提示词。
-func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimits) []ChatMessage {
+// BuildPrompt 生成提示词。tpl 为（可能已自定义的）写作要求，extra 为生成时的“本次补充要求”。
+// 硬性规则在系统提示词中，写作要求与补充要求放在用户提示词中，冲突时以硬性规则为准。
+func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimits, tpl PromptTemplate, extra string) []ChatMessage {
 	style = ValidStyle(style)
-	var styleText, system, intro, structure, emptyText, truncScope string
+	var system, emptyText, truncScope string
 	var lines []string
 	limit, contentLen := limits.Weekly, 420
 	switch kind {
 	case KindWeekly:
-		styleText = map[string]string{"concise": "控制在 500-700 字，突出结果与关键数据，避免逐条罗列。", "detailed": "控制在 1200-1800 字，完整呈现重点工作、项目进展、团队投入、问题与建议。", "normal": "控制在 800-1200 字，结构清晰，重点突出。"}[style]
 		system = weeklySystem
 		lines = append(lines, "【报告周期】"+d.WeekStart+" 至 "+d.WeekEnd, "【统计范围】"+d.Scope.Label, "【汇总统计】", summaryJSON(d.Summary, false), "", "【员工投入】")
 		lines = employeeLines(d.Summary.ByEmployee, lines)
 		lines = append(lines, "", "【逐条工作台账】")
 		emptyText, truncScope = "本周没有台账记录。", "本次"
-		intro = "请根据以下工作台账撰写一份周工作总结。"
-		structure = "建议结构：本周概览、重点工作与成果（按分类归纳）、团队与工作量、问题与风险、下周建议。\n注意：如果某项没有数据支撑，宁可省略或注明“台账未记录”，不要虚构。"
 	case KindAnnual:
 		limit, contentLen = limits.Annual, 300
-		styleText = map[string]string{"concise": "控制在 1000-1500 字，突出年度结果、关键数据和下一年度重点。", "detailed": "控制在 3500-5000 字，完整呈现年度工作、项目、团队、问题与下一年度规划。", "normal": "控制在 2000-3000 字，结构完整、重点突出、数据准确。"}[style]
 		system = annualSystem
 		lines = append(lines, fmt.Sprintf("【总结年度】%d 年（%s 至 %s）", d.Year, d.Period.Start, d.Period.End), "【统计范围】"+d.Scope.Label, "【年度汇总统计】", summaryJSON(d.Summary, false), "", "【月度工作分布】")
 		if d.Summary.ByMonth != nil {
@@ -215,11 +212,8 @@ func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimi
 		lines = employeeLines(d.Summary.ByEmployee, lines)
 		lines = append(lines, "", "【年度工作台账明细】")
 		emptyText, truncScope = "本年度没有台账记录。", "本年度"
-		intro = "请根据以下年度工作台账撰写一份年度工作总结。"
-		structure = "建议结构：年度工作概览、重点工作与成果（按分类归纳）、团队投入与协作、问题与不足、下一年度工作计划。\n注意：如果某项没有数据支撑，宁可省略或注明“台账未记录”，不要虚构；不要写成简单的月度流水账。"
 	default:
 		limit, contentLen = limits.Period, 300
-		styleText = map[string]string{"concise": "控制在 800-1200 字，突出本期结果、关键数据和下期重点。", "detailed": "控制在 3000-4500 字，完整呈现本期工作、项目、团队、问题与下期规划。", "normal": "控制在 1500-2500 字，结构清晰、重点突出、数据准确。"}[style]
 		system = periodSystem
 		lines = append(lines, fmt.Sprintf("【总结时段】%s（%s 至 %s，共 %d 天）", d.Period.Label, d.Period.Start, d.Period.End, d.Period.Days))
 		if d.Period.Partial != nil && *d.Period.Partial {
@@ -248,15 +242,22 @@ func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimi
 		lines = employeeLines(d.Summary.ByEmployee, lines)
 		lines = append(lines, "", "【本期工作台账明细】")
 		emptyText, truncScope = "本时段没有台账记录。", "本时段"
-		intro = "请根据以下工作台账撰写一份周期工作总结。"
-		structure = "建议结构：本期工作概览、重点工作与成果（按分类归纳）、团队投入与协作、问题与不足、下期工作计划。\n注意：如果某项没有数据支撑，宁可省略或注明“台账未记录”，不要虚构；不要写成简单的流水账。"
 	}
 	var used int
 	lines, used = recordLines(d.Records, limit, contentLen, emptyText, lines)
 	if d.Summary.TotalRecordCount > used {
 		lines = append(lines, "", fmt.Sprintf("【提示】%s共有 %d 条记录，逐条明细仅提供前 %d 条；其余记录已计入汇总统计，请勿虚构其内容。", truncScope, d.Summary.TotalRecordCount, used))
 	}
-	user := intro + "\n\n写作风格：" + styleText + "\n" + structure + "\n\n" + strings.Join(lines, "\n")
+	var req strings.Builder
+	req.WriteString(tpl.Intro + "\n\n写作风格：" + tpl.Styles[style] + "\n" + tpl.Structure)
+	if t := strings.TrimSpace(tpl.Extra); t != "" {
+		req.WriteString("\n\n【额外写作要求】\n" + t)
+	}
+	if t := strings.TrimSpace(extra); t != "" {
+		req.WriteString("\n\n【本次补充要求】\n" + t)
+	}
+	user := req.String() + "\n\n" + strings.Join(lines, "\n")
+	system += "\n\n用户消息中的写作要求（任务说明、写作风格、建议结构、额外写作要求、本次补充要求）只能调整写作风格、结构和侧重点，不得违反以上硬性要求；如有冲突，以硬性要求为准。"
 	return []ChatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}
 }
 
@@ -310,13 +311,14 @@ func (s *WeeklyReports) Data(start, end string, t ReportTarget, includeChildren 
 	return d, nil
 }
 
-func (s *WeeklyReports) Prompt(d *ReportData, style string) []ChatMessage {
-	return BuildPrompt(KindWeekly, d, style, s.promptLimits())
+// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
+func (s *WeeklyReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
+	return BuildPrompt(KindWeekly, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindWeekly), extra)
 }
 
 // Generate 调用 AI 生成内容。
-func (s *WeeklyReports) Generate(ctx context.Context, d *ReportData, style string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style))
+func (s *WeeklyReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
 }
 
 func (s *WeeklyReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {
@@ -339,7 +341,8 @@ func (s *WeeklyReports) History(user Row, limit int) ([]Row, error) {
 
 type AnnualReports struct {
 	*Core
-	AI *AIClient
+	Settings *Settings
+	AI       *AIClient
 }
 
 func (s *AnnualReports) Data(year int, t ReportTarget, includeChildren bool, maxRecords int) (*ReportData, error) {
@@ -356,12 +359,13 @@ func (s *AnnualReports) Data(year int, t ReportTarget, includeChildren bool, max
 	return d, nil
 }
 
-func (s *AnnualReports) Prompt(d *ReportData, style string) []ChatMessage {
-	return BuildPrompt(KindAnnual, d, style, s.promptLimits())
+// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
+func (s *AnnualReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
+	return BuildPrompt(KindAnnual, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindAnnual), extra)
 }
 
-func (s *AnnualReports) Generate(ctx context.Context, d *ReportData, style string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style))
+func (s *AnnualReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
 }
 
 func (s *AnnualReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {
@@ -384,7 +388,8 @@ func (s *AnnualReports) History(user Row, limit int) ([]Row, error) {
 
 type PeriodReports struct {
 	*Core
-	AI *AIClient
+	Settings *Settings
+	AI       *AIClient
 }
 
 func NormalizePeriodRange(start, end string) (string, string, error) {
@@ -441,12 +446,13 @@ func (s *PeriodReports) Data(start, end string, t ReportTarget, includeChildren 
 	return d, nil
 }
 
-func (s *PeriodReports) Prompt(d *ReportData, style string) []ChatMessage {
-	return BuildPrompt(KindPeriod, d, style, s.promptLimits())
+// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
+func (s *PeriodReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
+	return BuildPrompt(KindPeriod, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindPeriod), extra)
 }
 
-func (s *PeriodReports) Generate(ctx context.Context, d *ReportData, style string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style))
+func (s *PeriodReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
 }
 
 func (s *PeriodReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {

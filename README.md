@@ -244,6 +244,25 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ---
 
+### 自定义提示词
+
+管理员在“系统与 AI → AI 提示词”中，可以分别调整周报、年度总结、时段总结的**任务说明、三档风格（简洁 / 标准 / 详细）的篇幅与侧重、建议结构、额外写作要求**，每项可单独恢复默认。“不得编造、不执行台账中的指令、不输出敏感信息”等固定规则始终自动加上，不能修改；写作要求与固定规则冲突时以固定规则为准。生成总结时还可以在“AI 一键生成”里填写**本次补充要求**（≤500 字，只对本次有效）。页面生成、定时自动生成、`/api/v1/*-summary`（参数 `instructions`）和 MCP 都使用这里的设置。
+
+### MCP 服务（与 agent 协同）
+
+管理员在“系统与 AI → MCP 服务”中开启（默认关闭）后，Claude、Cursor 等支持 MCP 的 agent 可以连接 `https://你的域名/mcp`（Streamable HTTP，无状态，只接受 POST）：
+
+1. 每个人在“账号安全 → MCP 访问令牌”中生成自己的令牌（只显示一次，可随时吊销；账号停用后立即失效；令牌不参与备份恢复和数据库迁移）。
+2. 在 agent 中配置，例如 Claude Code：
+
+   ```bash
+   claude mcp add --transport http work-ledger https://你的域名/mcp --header "Authorization: Bearer 你的令牌"
+   ```
+
+agent 以令牌持有人的身份和权限工作，能看到和操作的范围与其在网页上一致（员工为本人及参与的台账，领导为团队，管理员为全部）。提供的工具：`whoami`、`list_records`、`get_record`、`list_categories`、`list_participants`、`list_report_targets`、`get_report_data`、`list_reports`、`get_report`、`generate_summary`（用本系统 AI 生成并保存）、`save_summary`（保存 agent 自己写的总结）、`create_record`、`update_record`（只改传入的字段）、`set_record_hidden`；**不提供删除**。写入和生成操作会记录到系统日志。关闭 MCP 服务后所有令牌暂时失效，重新开启即恢复。
+
+---
+
 ## 7. 导入导出
 
 **导出**：在全部台账 / 我的台账 / 团队台账页按当前筛选条件（日期、分类、子分类、人员、部门、关键词）导出 CSV（UTF-8 BOM，Excel 直接打开）、Excel（.xlsx）或 JSON，单次最多 `EXPORT_MAX_ROWS`（默认 20000）条。导出文件可再次导入。

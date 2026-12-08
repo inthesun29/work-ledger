@@ -38,6 +38,7 @@ type Services struct {
 	Export     *Exporter
 	Backup     *Backup
 	AutoBackup *AutoBackup
+	Tokens     *Tokens
 }
 
 func New(d *db.DB, cfg *config.Config, log *slog.Logger) *Services {
@@ -53,8 +54,8 @@ func New(d *db.DB, cfg *config.Config, log *slog.Logger) *Services {
 	s.Records = &Records{Core: core, Settings: s.Settings}
 	s.AI = &AIClient{Core: core}
 	s.Weekly = &WeeklyReports{Core: core, Settings: s.Settings, AI: s.AI}
-	s.Annual = &AnnualReports{Core: core, AI: s.AI}
-	s.Period = &PeriodReports{Core: core, AI: s.AI}
+	s.Annual = &AnnualReports{Core: core, Settings: s.Settings, AI: s.AI}
+	s.Period = &PeriodReports{Core: core, Settings: s.Settings, AI: s.AI}
 	s.Scheduler = &Scheduler{Core: core, Settings: s.Settings, Weekly: s.Weekly, Annual: s.Annual}
 	s.Dashboard = &Dashboard{Core: core, Records: s.Records, Settings: s.Settings}
 	s.Import = &Importer{Core: core}
@@ -62,6 +63,7 @@ func New(d *db.DB, cfg *config.Config, log *slog.Logger) *Services {
 	s.Backup = &Backup{Core: core}
 	s.AutoBackup = &AutoBackup{Core: core, Settings: s.Settings, Backup: s.Backup}
 	s.Scheduler.AutoBackup = s.AutoBackup
+	s.Tokens = &Tokens{Core: core}
 	return s
 }
 

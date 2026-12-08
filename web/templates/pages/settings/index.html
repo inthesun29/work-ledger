@@ -103,13 +103,105 @@ AI_TIMEOUT=120</pre>
                 <tr><td><span class="badge bg-blue-lt">POST</span></td><td><code>/api/v1/period-summary</code></td><td>同上 + style、dry_run、save</td></tr>
                 </tbody>
             </table>
-            <pre class="wl-pre">curl -s -H "Authorization: Bearer YOUR_AI_API_TOKEN" \
+            <div class="d-flex align-items-center justify-content-between mt-3 mb-1"><strong>调用示例（命令行）</strong>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" data-copy-target="#api-curl">{{icon "copy"}}复制</button></div>
+            <div class="small text-secondary mb-2">外部程序把 <code>YOUR_AI_API_TOKEN</code> 换成配置文件中的 <code>AI_API_TOKEN</code>，即可这样拉取某个周期的周报数据（返回 JSON）。生成总结请用 POST 调用对应的 <code>*-summary</code> 接口，可带 <code>style</code> 和 <code>instructions</code>（本次补充要求）。</div>
+            <pre class="wl-pre" id="api-curl">curl -s -H "Authorization: Bearer YOUR_AI_API_TOKEN" \
   "{{.AppURL}}/api/v1/weekly?week_start=2026-03-02"</pre>
         </div>
     </div>
+    <form class="card mt-3" id="mcp" data-ajax data-url="/settings/ajax" data-action="save_mcp" novalidate>
+        <div class="card-header"><h3 class="card-title">{{icon "robot"}} MCP 服务（与 agent 协同）</h3>
+            <span class="badge ms-auto {{if .MCPEnabled}}bg-success-lt{{else}}bg-secondary-lt{{end}}">{{if .MCPEnabled}}已启用{{else}}未启用{{end}}</span></div>
+        <div class="card-body">
+            <p class="text-secondary">启用后，Claude、Cursor 等支持 MCP 的 agent 可以通过 <code>{{.AppURL}}/mcp</code> 连接本系统：查询台账和统计数据、生成或保存总结、填写和修改台账（不能删除）。每个人在“账号安全”中生成自己的访问令牌，agent 以令牌持有人的身份和权限工作，与其在网页上能看到、能操作的范围一致。关闭后所有令牌暂时失效，重新开启即恢复。</p>
+            <label class="form-check form-switch"><input class="form-check-input" type="checkbox" name="mcp_enabled" value="1"{{if .MCPEnabled}} checked{{end}}><span class="form-check-label">启用 MCP 服务</span></label>
+            <div class="d-flex align-items-center justify-content-between mt-3 mb-1"><strong>服务地址</strong>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" data-copy-target="#mcp-url">{{icon "copy"}}复制</button></div>
+            <pre class="wl-pre" id="mcp-url">{{.AppURL}}/mcp</pre>
+            <div class="small text-secondary mb-2">传输方式：Streamable HTTP（无状态，只接受 POST）；鉴权：<code>Authorization: Bearer 个人访问令牌</code>。请通过 HTTPS 访问。</div>
+            <div class="d-flex align-items-center justify-content-between mt-3 mb-1"><strong>Claude Code 接入示例</strong>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" data-copy-target="#mcp-claude">{{icon "copy"}}复制</button></div>
+            <pre class="wl-pre" id="mcp-claude">claude mcp add --transport http work-ledger {{.AppURL}}/mcp \
+  --header "Authorization: Bearer 你的个人访问令牌"</pre>
+            <div class="d-flex align-items-center justify-content-between mt-3 mb-1"><strong>通用配置（JSON）</strong>
+                <button type="button" class="btn btn-sm btn-ghost-secondary" data-copy-target="#mcp-json">{{icon "copy"}}复制</button></div>
+            <pre class="wl-pre" id="mcp-json">{
+  "mcpServers": {
+    "work-ledger": {
+      "type": "http",
+      "url": "{{.AppURL}}/mcp",
+      "headers": { "Authorization": "Bearer 你的个人访问令牌" }
+    }
+  }
+}</pre>
+            <div class="small text-secondary">提供的工具：whoami、list_records、get_record、list_categories、list_participants、list_report_targets、get_report_data、list_reports、get_report、generate_summary、save_summary、create_record、update_record、set_record_hidden。</div>
+        </div>
+        <div class="card-footer text-end"><button type="submit" class="btn btn-primary">{{icon "check"}}保存</button></div>
+    </form>
 </div>
+</div>
+<div class="card mt-3" id="prompts">
+    <div class="card-header">
+        <div>
+            <h3 class="card-title">{{icon "spark"}} AI 提示词（写作要求）</h3>
+            <div class="card-subtitle">调整 AI 生成总结时的任务说明、篇幅、结构和额外要求。页面生成、定时自动生成、/api/v1 和 MCP 都使用这里的设置；生成时还可以临时补充“本次要求”。“不得编造”等固定规则始终自动加上，不能修改。</div>
+        </div>
+    </div>
+    <div class="card-header">
+        <ul class="nav nav-tabs card-header-tabs" role="tablist">
+            {{range $i, $p := .Prompts}}<li class="nav-item" role="presentation"><button type="button" class="nav-link{{if eq $i 0}} active{{end}}" data-bs-toggle="tab" data-bs-target="#prompt-pane-{{$p.Key}}" role="tab" id="prompt-tab-{{$p.Key}}">{{$p.Label}}</button></li>{{end}}
+        </ul>
+    </div>
+    <div class="tab-content">
+        {{range $i, $p := .Prompts}}<div class="tab-pane{{if eq $i 0}} active show{{end}}" id="prompt-pane-{{$p.Key}}" role="tabpanel">
+            <form data-ajax data-url="/settings/ajax" data-action="save_prompt" novalidate>
+                <input type="hidden" name="kind" value="{{$p.Key}}">
+                <div class="card-body">
+                    {{template "prompt-field" (dict "P" $p "Name" "intro" "Label" "任务说明" "Rows" 2 "Value" $p.Tpl.Intro "Default" $p.Default.Intro "Hint" "告诉 AI 要写什么。")}}
+                    <div class="row g-3">
+                        <div class="col-lg-4">{{template "prompt-field" (dict "P" $p "Name" "style_concise" "Label" "风格：简洁" "Rows" 3 "Value" (index $p.Tpl.Styles "concise") "Default" (index $p.Default.Styles "concise") "Hint" "")}}</div>
+                        <div class="col-lg-4">{{template "prompt-field" (dict "P" $p "Name" "style_normal" "Label" "风格：标准" "Rows" 3 "Value" (index $p.Tpl.Styles "normal") "Default" (index $p.Default.Styles "normal") "Hint" "")}}</div>
+                        <div class="col-lg-4">{{template "prompt-field" (dict "P" $p "Name" "style_detailed" "Label" "风格：详细" "Rows" 3 "Value" (index $p.Tpl.Styles "detailed") "Default" (index $p.Default.Styles "detailed") "Hint" "")}}</div>
+                    </div>
+                    {{template "prompt-field" (dict "P" $p "Name" "structure" "Label" "建议结构" "Rows" 4 "Value" $p.Tpl.Structure "Default" $p.Default.Structure "Hint" "总结的章节安排与注意事项。")}}
+                    {{template "prompt-field" (dict "P" $p "Name" "extra" "Label" "额外写作要求" "Rows" 3 "Value" $p.Tpl.Extra "Default" $p.Default.Extra "Hint" "可选，例如：用第三人称；每节不超过 5 条；涉及金额保留两位小数。")}}
+                    <details class="mt-2"><summary class="text-secondary small">查看固定规则（系统提示词，不可修改）</summary><pre class="wl-pre mt-2">{{$p.Rules}}</pre></details>
+                </div>
+                <div class="card-footer d-flex flex-wrap gap-2 justify-content-end">
+                    <button type="button" class="btn btn-outline-secondary" data-ajax-click data-url="/settings/ajax" data-action="reset_prompt" data-payload='{"kind":"{{$p.Key}}"}' data-confirm="确定把{{$p.Label}}的全部写作要求恢复为默认吗？">全部恢复默认</button>
+                    <button type="submit" class="btn btn-primary">{{icon "check"}}保存{{$p.Label}}写作要求</button>
+                </div>
+            </form>
+        </div>{{end}}
+    </div>
+</div>{{end}}
+
+{{define "prompt-field"}}{{$id := print "pf-" .P.Key "-" .Name}}<div class="mb-3">
+    <div class="d-flex align-items-center gap-2 mb-1">
+        <label class="form-label mb-0" for="{{$id}}">{{.Label}}</label>
+        {{if index .P.Custom .Name}}<span class="badge bg-azure-lt">已修改</span>{{end}}
+        <button type="button" class="btn btn-sm btn-link ms-auto px-1" data-restore-default="#{{$id}}">恢复默认</button>
+    </div>
+    <textarea class="form-control" id="{{$id}}" name="{{.Name}}" rows="{{.Rows}}" maxlength="2000" data-default="{{.Default}}">{{.Value}}</textarea>
+    {{if .Hint}}<div class="form-hint">{{.Hint}}</div>{{end}}
 </div>{{end}}
 {{define "scripts"}}<script>
+(function () {
+    // 写作要求：单项“恢复默认”只填回默认内容，需点保存才生效
+    document.querySelectorAll('[data-restore-default]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var ta = document.querySelector(btn.dataset.restoreDefault);
+            if (ta) { ta.value = ta.dataset.default || ''; ta.focus(); }
+        });
+    });
+    // 保存后跳回 #prompts-weekly 等：切换到对应标签页
+    var m = /^#prompts-(\w+)$/.exec(window.location.hash);
+    if (m) {
+        var tab = document.getElementById('prompt-tab-' + m[1]);
+        if (tab) { tab.click(); document.getElementById('prompts').scrollIntoView(); }
+    }
+})();
 (function () {
     var start = document.querySelector('[data-week-start]');
     var end = document.querySelector('[data-week-end]');

@@ -25,6 +25,7 @@ const (
 	SettingLeaderCanEdit   = "leader_can_edit_records"   // 允许主管领导/部门经理修改下属台账
 	SettingLeaderCanDelete = "leader_can_delete_records" // 允许主管领导/部门经理删除下属台账（默认关闭）
 	SettingLeaderCanHide   = "leader_can_hide_records"   // 允许主管领导/部门经理隐藏下属台账（默认开启）
+	SettingMCPEnabled      = "mcp_enabled"               // 启用 MCP 服务（默认关闭）
 )
 
 // DefaultSettings 安装时写入的默认值（已存在则不覆盖）。自动生成默认关闭。
@@ -42,6 +43,7 @@ var DefaultSettings = map[string]string{
 	SettingLeaderCanEdit:   "1",
 	SettingLeaderCanDelete: "0",
 	SettingLeaderCanHide:   "1",
+	SettingMCPEnabled:      "0",
 }
 
 type Settings struct {
@@ -97,6 +99,18 @@ func (s *Settings) LeaderCanEdit() bool { return s.Get(SettingLeaderCanEdit, "")
 
 // LeaderCanDelete 是否允许领导删除下属台账（未设置时默认不允许）。
 func (s *Settings) LeaderCanDelete() bool { return s.Get(SettingLeaderCanDelete, "") == "1" }
+
+// MCPEnabled 是否启用 MCP 服务（默认关闭；关闭时 /mcp 拒绝所有请求，令牌保留）。
+func (s *Settings) MCPEnabled() bool { return s.Get(SettingMCPEnabled, "") == "1" }
+
+// SetMCPEnabled 开启 / 关闭 MCP 服务。
+func (s *Settings) SetMCPEnabled(on bool) error {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	return s.Set(SettingMCPEnabled, v)
+}
 
 // LeaderCanHide 是否允许领导隐藏下属台账（未设置时默认允许）。
 func (s *Settings) LeaderCanHide() bool { return s.Get(SettingLeaderCanHide, "") == "1" }

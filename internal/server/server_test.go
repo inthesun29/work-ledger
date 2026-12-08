@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"html"
 	"io"
 	"log/slog"
@@ -8,6 +9,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -473,5 +475,203 @@ func TestResponsiveLayout(t *testing.T) {
 	}
 	if strings.Contains(page, ">人员管理</span>") {
 		t.Fatal("employee menu should not contain admin pages")
+	}
+}
+
+// mcpCall 向 /mcp 发送一条 JSON-RPC 请求，返回 HTTP 状态码与解析后的响应。
+func mcpCall(t *testing.T, base, token, body string, headers ...string) (int, map[string]any) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, base+"/mcp", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(b, &out)
+	return resp.StatusCode, out
+}
+
+func mcpTool(t *testing.T, base, token, name, args string) map[string]any {
+	t.Helper()
+	code, out := mcpCall(t, base, token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"`+name+`","arguments":`+args+`}}`)
+	if code != 200 || out["result"] == nil {
+		t.Fatalf("%s: %d %v", name, code, out)
+	}
+	return out["result"].(map[string]any)
+}
+
+func TestMCPServer(t *testing.T) {
+	srv, demo := setup(t)
+	admin := login(t, srv, "admin", "Admin12345")
+	emp := login(t, srv, "wangwu", demo)
+
+	// 默认关闭：/mcp 拒绝，账号安全页不显示令牌功能
+	if code, _ := mcpCall(t, srv.URL, "x", `{"jsonrpc":"2.0","id":1,"method":"ping"}`); code != 403 {
+		t.Fatalf("disabled mcp: %d", code)
+	}
+	if code, body := emp.post("/security/ajax", "application/json", `{"action":"create_token","name":"x"}`, true); code == 200 {
+		t.Fatalf("token created while disabled: %s", body)
+	}
+	if code, body := admin.post("/settings/ajax", "application/json", `{"action":"save_mcp","mcp_enabled":true}`, true); code != 200 {
+		t.Fatalf("enable mcp: %d %s", code, body)
+	}
+	if _, page := emp.get("/security"); !strings.Contains(page, `data-action="create_token"`) {
+		t.Fatal("security page should offer token creation")
+	}
+	code, body := emp.post("/security/ajax", "application/json", `{"action":"create_token","name":"我的 Claude"}`, true)
+	if code != 200 {
+		t.Fatalf("create token: %d %s", code, body)
+	}
+	var created struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal([]byte(body), &created)
+	token := created.Data.Token
+	if !strings.HasPrefix(token, "wlmcp_") {
+		t.Fatalf("token = %q", token)
+	}
+
+	// 鉴权与来源
+	if code, _ := mcpCall(t, srv.URL, "wlmcp_bad", `{"jsonrpc":"2.0","id":1,"method":"ping"}`); code != 401 {
+		t.Fatalf("bad token: %d", code)
+	}
+	if code, _ := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":1,"method":"ping"}`, "Origin", "https://evil.example"); code != 403 {
+		t.Fatalf("foreign origin: %d", code)
+	}
+	// 握手、通知、工具列表
+	code, out := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	if code != 200 || out["result"].(map[string]any)["protocolVersion"] != "2025-03-26" {
+		t.Fatalf("initialize: %d %v", code, out)
+	}
+	if code, _ := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","method":"notifications/initialized"}`); code != 202 {
+		t.Fatalf("notification: %d", code)
+	}
+	_, out = mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	raw, _ := json.Marshal(out)
+	for _, name := range []string{"whoami", "list_records", "create_record", "generate_summary", "save_summary", "set_record_hidden"} {
+		if !strings.Contains(string(raw), `"name":"`+name+`"`) {
+			t.Fatalf("tools/list missing %s", name)
+		}
+	}
+	if strings.Contains(string(raw), "delete") {
+		t.Fatal("no delete tool should be offered")
+	}
+	_, out = mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":3,"method":"nope"}`)
+	if out["error"] == nil {
+		t.Fatal("unknown method should error")
+	}
+
+	// 以王五的身份和权限工作
+	who := mcpTool(t, srv.URL, token, "whoami", `{}`)["structuredContent"].(map[string]any)
+	if who["username"] != "wangwu" || who["is_admin"] != false {
+		t.Fatalf("whoami = %v", who)
+	}
+	if r := mcpTool(t, srv.URL, token, "list_records", `{"scope":"all"}`); r["isError"] != true {
+		t.Fatal("employee should not list all records")
+	}
+	mine := mcpTool(t, srv.URL, token, "list_records", `{}`)["structuredContent"].(map[string]any)
+	before := int(mine["total"].(float64))
+	wangwu := strconv.FormatInt(int64(who["id"].(float64)), 10)
+	created2 := mcpTool(t, srv.URL, token, "create_record", `{"work_category_id":3,"content":"通过 MCP 填写","work_at":"2026-11-03 09:30","difficulty":2,"participant_ids":[`+wangwu+`]}`)
+	if created2["isError"] == true {
+		t.Fatalf("create_record: %v", created2)
+	}
+	rid := created2["structuredContent"].(map[string]any)["id"].(float64)
+	ridStr := strconv.FormatInt(int64(rid), 10)
+	if r := mcpTool(t, srv.URL, token, "update_record", `{"id":`+ridStr+`,"content":"MCP 修改后的内容"}`); r["isError"] == true {
+		t.Fatalf("update_record: %v", r)
+	}
+	rec := mcpTool(t, srv.URL, token, "get_record", `{"id":`+ridStr+`}`)["structuredContent"].(map[string]any)
+	if rec["content"] != "MCP 修改后的内容" || rec["difficulty"].(float64) != 2 || rec["can_hide"] != true {
+		t.Fatalf("record after update = %v", rec)
+	}
+	if r := mcpTool(t, srv.URL, token, "set_record_hidden", `{"id":`+ridStr+`,"hidden":true}`); r["isError"] == true {
+		t.Fatalf("hide: %v", r)
+	}
+	if mine = mcpTool(t, srv.URL, token, "list_records", `{}`)["structuredContent"].(map[string]any); int(mine["total"].(float64)) != before+1 {
+		t.Fatalf("records after create = %v", mine["total"])
+	}
+	// 越权：王五不能编辑别人的台账（台账 1 由他人创建）
+	if r := mcpTool(t, srv.URL, token, "update_record", `{"id":1,"content":"越权"}`); r["isError"] != true {
+		t.Fatal("employee edited someone else's record")
+	}
+	data := mcpTool(t, srv.URL, token, "get_report_data", `{"kind":"weekly","week_start":"2026-11-03"}`)
+	if data["isError"] == true {
+		t.Fatalf("get_report_data: %v", data)
+	}
+	saved := mcpTool(t, srv.URL, token, "save_summary", `{"kind":"weekly","week_start":"2026-11-03","content":"## 本周概览\n由 agent 撰写。"}`)
+	if saved["isError"] == true {
+		t.Fatalf("save_summary: %v", saved)
+	}
+	list := mcpTool(t, srv.URL, token, "list_reports", `{"kind":"weekly"}`)["structuredContent"].(map[string]any)
+	if len(list["reports"].([]any)) == 0 {
+		t.Fatal("saved summary not listed")
+	}
+	cats := mcpTool(t, srv.URL, token, "list_categories", `{}`)["structuredContent"].(map[string]any)
+	if len(cats["categories"].([]any)) == 0 {
+		t.Fatal("no categories")
+	}
+
+	// 吊销后失效；关闭服务后失效
+	if _, page := emp.get("/security"); !strings.Contains(page, "我的 Claude") {
+		t.Fatal("token not listed")
+	}
+	if code, body := admin.post("/settings/ajax", "application/json", `{"action":"save_mcp","mcp_enabled":false}`, true); code != 200 {
+		t.Fatalf("disable mcp: %d %s", code, body)
+	}
+	if code, _ := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); code != 403 {
+		t.Fatalf("mcp disabled but token works: %d", code)
+	}
+	admin.post("/settings/ajax", "application/json", `{"action":"save_mcp","mcp_enabled":true}`, true)
+	if code, _ := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); code != 200 {
+		t.Fatalf("token should work again after re-enable: %d", code)
+	}
+	emp.post("/security/ajax", "application/json", `{"action":"revoke_token","id":1}`, true)
+	if code, _ := mcpCall(t, srv.URL, token, `{"jsonrpc":"2.0","id":1,"method":"ping"}`); code != 401 {
+		t.Fatalf("revoked token works: %d", code)
+	}
+}
+
+func TestPromptSettingsAndAPIInstructions(t *testing.T) {
+	srv, _ := setup(t)
+	admin := login(t, srv, "admin", "Admin12345")
+	_, page := admin.get("/settings")
+	for _, want := range []string{`data-action="save_prompt"`, `id="prompt-pane-annual"`, `data-copy-target="#api-curl"`, `id="mcp"`, "调用示例（命令行）"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("settings page missing %q", want)
+		}
+	}
+	if code, body := admin.post("/settings/ajax", "application/json", `{"action":"save_prompt","kind":"weekly","intro":"请写给分管领导看的周报。","style_concise":"","style_normal":"","style_detailed":"","structure":"","extra":"用第三人称。"}`, true); code != 200 {
+		t.Fatalf("save prompt: %d %s", code, body)
+	}
+	if _, page = admin.get("/reports/weekly"); !strings.Contains(page, `name="instructions"`) {
+		t.Fatal("generate form should have instructions")
+	}
+	// /api/v1 dry_run：带 instructions 时提示词包含自定义要求与本次补充要求
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/weekly-summary", strings.NewReader(`{"week_start":"2026-10-26","dry_run":true,"instructions":"突出机房改造"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	for _, want := range []string{"请写给分管领导看的周报。", "用第三人称。", "突出机房改造"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("api dry_run missing %q: %s", want, b)
+		}
 	}
 }

@@ -183,6 +183,14 @@
         }
     });
 
+    /* 复制按钮：<button data-copy-target="#id">（复制目标元素的文字） */
+    document.addEventListener('click', (event) => {
+        const btn = event.target.closest('[data-copy-target]');
+        if (!btn) return;
+        const el = document.querySelector(btn.dataset.copyTarget);
+        if (el) copy(el.value !== undefined && el.tagName === 'TEXTAREA' ? el.value : el.textContent);
+    });
+
     /* 退出登录 */
     $$('[data-logout]').forEach((a) => a.addEventListener('click', async (e) => {
         e.preventDefault();

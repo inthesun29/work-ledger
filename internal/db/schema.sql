@@ -218,3 +218,17 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS ix_sessions_expires ON sessions(expires_at);
+
+-- v2.4.0：个人访问令牌（MCP 使用；只保存 SHA-256 摘要；不参与备份恢复，删除用户时级联删除）
+CREATE TABLE IF NOT EXISTS user_api_tokens (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL,
+    token_prefix TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT NULL
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_api_tokens_hash ON user_api_tokens(token_hash);
+CREATE INDEX IF NOT EXISTS ix_user_api_tokens_user ON user_api_tokens(user_id);

@@ -161,6 +161,12 @@ func summaryOpts(in validator.Input) (style string, dryRun, save bool) {
 	return
 }
 
+// summaryInstructions 解析可选的 instructions（本次补充要求，最多 500 字）。
+func summaryInstructions(in validator.Input) (string, error) {
+	v := validator.New(in)
+	return service.CleanExtraInstruction(v.Str("instructions", "instructions", 500))
+}
+
 func (c *Controllers) aiReady(dryRun bool) error {
 	if !dryRun && !c.S.AI.Configured() {
 		return apperr.Status(503, "ai_not_configured", "AI 服务未配置，请先设置 AI_API_KEY、AI_BASE_URL 和 AI_MODEL。")
@@ -174,6 +180,10 @@ func aiFailed(kind string, err error) error {
 
 func (c *Controllers) apiWeeklySummary(w http.ResponseWriter, r *http.Request, in validator.Input) (any, error) {
 	style, dryRun, save := summaryOpts(in)
+	extra, err := summaryInstructions(in)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.aiReady(dryRun); err != nil {
 		return nil, err
 	}
@@ -188,9 +198,9 @@ func (c *Controllers) apiWeeklySummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"week_start": d.WeekStart, "week_end": d.WeekEnd, "scope": d.Scope,
-			"summary": d.Summary, "messages": c.S.Weekly.Prompt(d, style), "dry_run": true}}, nil
+			"summary": d.Summary, "messages": c.S.Weekly.Prompt(d, style, extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Weekly.Generate(r.Context(), d, style)
+	content, err := c.S.Weekly.Generate(r.Context(), d, style, extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 周报生成失败", "err", err)
 		return nil, aiFailed("周报", err)
@@ -237,6 +247,10 @@ func (c *Controllers) apiYearly(w http.ResponseWriter, r *http.Request, in valid
 
 func (c *Controllers) apiYearlySummary(w http.ResponseWriter, r *http.Request, in validator.Input) (any, error) {
 	style, dryRun, save := summaryOpts(in)
+	extra, err := summaryInstructions(in)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.aiReady(dryRun); err != nil {
 		return nil, err
 	}
@@ -254,9 +268,9 @@ func (c *Controllers) apiYearlySummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"year": d.Year, "period": d.Period, "scope": d.Scope,
-			"summary": d.Summary, "messages": c.S.Annual.Prompt(d, style), "dry_run": true}}, nil
+			"summary": d.Summary, "messages": c.S.Annual.Prompt(d, style, extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Annual.Generate(r.Context(), d, style)
+	content, err := c.S.Annual.Generate(r.Context(), d, style, extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 年度总结生成失败", "err", err)
 		return nil, aiFailed("年度总结", err)
@@ -301,6 +315,10 @@ func (c *Controllers) apiPeriod(w http.ResponseWriter, r *http.Request, in valid
 
 func (c *Controllers) apiPeriodSummary(w http.ResponseWriter, r *http.Request, in validator.Input) (any, error) {
 	style, dryRun, save := summaryOpts(in)
+	extra, err := summaryInstructions(in)
+	if err != nil {
+		return nil, err
+	}
 	if err := c.aiReady(dryRun); err != nil {
 		return nil, err
 	}
@@ -315,9 +333,9 @@ func (c *Controllers) apiPeriodSummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"start_date": d.StartDate, "end_date": d.EndDate, "period": d.Period,
-			"scope": d.Scope, "summary": d.Summary, "messages": c.S.Period.Prompt(d, style), "dry_run": true}}, nil
+			"scope": d.Scope, "summary": d.Summary, "messages": c.S.Period.Prompt(d, style, extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Period.Generate(r.Context(), d, style)
+	content, err := c.S.Period.Generate(r.Context(), d, style, extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 时段总结生成失败", "err", err)
 		return nil, aiFailed("时段总结", err)

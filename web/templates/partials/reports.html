@@ -18,6 +18,9 @@
         <div class="mb-3"><label class="form-label">写作风格</label>
             <div class="form-selectgroup">{{range .Styles}}<label class="form-selectgroup-item"><input type="radio" name="style" value="{{.value}}" class="form-selectgroup-input"{{if eq .value "normal"}} checked{{end}}><span class="form-selectgroup-label">{{.label}}</span></label>{{end}}</div>
         </div>
+        <div class="mb-3"><label class="form-label">本次补充要求 <span class="text-secondary small">（可选，只对本次生成有效）</span></label>
+            <textarea class="form-control" name="instructions" rows="3" maxlength="500" data-count-target="#gen-ins-count" placeholder="例如：重点写机房改造进展；用第三人称；每节不超过 5 条"></textarea>
+            <div class="form-hint d-flex justify-content-between"><span>会和管理员设置的写作要求一起发给 AI，不能违反“不得编造”等固定规则。</span><span><span id="gen-ins-count">0</span>/500</span></div></div>
         <button type="submit" class="btn btn-primary w-100"{{if not .AIReady}} disabled{{end}}>{{icon "spark"}}一键生成总结</button>
         <div class="form-hint mt-2">生成通常需要 10 秒到 2 分钟，请耐心等待，不要关闭页面。</div>
     </div>

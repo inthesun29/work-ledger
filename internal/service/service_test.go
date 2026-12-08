@@ -466,7 +466,7 @@ func TestHasSubcategoriesSwitch(t *testing.T) {
 		t.Fatal("report data still contains customer fields")
 	}
 	// 台账内容本身可能含“集客”字样（演示数据），这里只检查提示词指令
-	msgs, _ := json.Marshal(s.Weekly.Prompt(d, "normal"))
+	msgs, _ := json.Marshal(s.Weekly.Prompt(d, "normal", ""))
 	for _, bad := range []string{"集客项目相关工作", "集客项目进展", "突出集客项目"} {
 		if strings.Contains(string(msgs), bad) {
 			t.Fatalf("prompt still contains %q", bad)
@@ -516,7 +516,7 @@ func TestWeeklyAnnualPeriodDataAndPrompt(t *testing.T) {
 	if d.Summary.RecordCount != 6 || d.Summary.TotalWorkCount != 8 || len(*d.Summary.ByDay) != 7 || d.Scope.Label != "全公司" {
 		t.Fatalf("weekly summary = %+v", d.Summary)
 	}
-	msgs := s.Weekly.Prompt(d, "concise")
+	msgs := s.Weekly.Prompt(d, "concise", "")
 	if len(msgs) != 2 || !strings.Contains(msgs[1].Content, "【逐条工作台账】") || !strings.Contains(msgs[1].Content, "6. ") || !strings.Contains(msgs[1].Content, "500-700 字") {
 		t.Fatalf("prompt = %s", msgs[1].Content)
 	}

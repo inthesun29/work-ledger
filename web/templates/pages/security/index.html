@@ -76,6 +76,29 @@
             {{end}}
             </div>
         </div>
+        {{if .MCPEnabled}}<div class="card mt-3" id="mcp">
+            <div class="card-header"><h3 class="card-title">{{icon "key"}} MCP 访问令牌</h3></div>
+            <div class="card-body">
+                <p class="text-secondary">给 Claude、Cursor 等 agent 使用。agent 拿着令牌连接 <code>{{.MCPURL}}</code> 后，会以<strong>你的身份和权限</strong>查询台账、生成总结、填写和修改台账（不能删除）。令牌等同于你的账号，请勿泄露；不再使用时请吊销。</p>
+                <form class="row g-2 align-items-end" data-ajax data-custom-success data-url="/security/ajax" data-action="create_token" id="token-form" novalidate>
+                    <div class="col-md-8"><label class="form-label">令牌名称</label><input class="form-control" type="text" name="name" maxlength="50" placeholder="例如：我的 Claude" required></div>
+                    <div class="col-md-4"><button type="submit" class="btn btn-primary w-100">{{icon "plus"}}生成令牌</button></div>
+                </form>
+                <div class="alert alert-success mt-3 d-none" id="token-result">
+                    <div class="fw-bold mb-1">令牌已生成，请立即复制保存，关闭或刷新页面后将无法再次查看：</div>
+                    <pre class="wl-pre mb-2" id="token-value"></pre>
+                    <div class="btn-list"><button type="button" class="btn btn-sm btn-success" data-copy-target="#token-value">{{icon "copy"}}复制令牌</button><a class="btn btn-sm btn-outline-secondary" href="/security#mcp">我已保存，刷新列表</a></div>
+                </div>
+                {{if .Tokens}}<div class="table-responsive mt-3"><table class="table table-sm table-vcenter">
+                    <thead><tr><th>名称</th><th>令牌</th><th>创建时间</th><th>最后使用</th><th class="w-1"></th></tr></thead>
+                    <tbody>{{range .Tokens}}<tr>
+                        <td>{{.name}}</td><td><code>{{.token_prefix}}…</code></td><td class="small">{{dt (str .created_at)}}</td>
+                        <td class="small">{{if .last_used_at}}{{dt (str .last_used_at)}}{{else}}<span class="text-secondary">未使用</span>{{end}}</td>
+                        <td><button type="button" class="btn btn-sm btn-ghost-danger" data-ajax-click data-url="/security/ajax" data-action="revoke_token" data-payload='{"id":{{.id}}}' data-confirm="吊销后使用这个令牌的 agent 将立即无法访问，确定吊销吗？">吊销</button></td>
+                    </tr>{{end}}</tbody></table></div>{{else}}<div class="text-secondary small mt-3">还没有令牌。</div>{{end}}
+                <div class="form-hint mt-2">Claude Code 接入：<code>claude mcp add --transport http work-ledger {{.MCPURL}} --header "Authorization: Bearer 你的令牌"</code></div>
+            </div>
+        </div>{{end}}
     </div>
     <div class="col-lg-4">
         <div class="card mb-3"><div class="card-body">
@@ -94,6 +117,18 @@
     </div>
 </div>{{end}}
 {{define "scripts"}}<script>
+(function () {
+    var form = document.getElementById('token-form');
+    if (!form) return;
+    form.addEventListener('wl:response', function (e) {
+        var json = e.detail || {};
+        if (!json.ok || !json.data || !json.data.token) return;
+        document.getElementById('token-value').textContent = json.data.token;
+        document.getElementById('token-result').classList.remove('d-none');
+        form.reset();
+        WL.toast('success', json.message || '令牌已生成');
+    });
+})();
 document.querySelectorAll('[data-copy-text]').forEach(function (btn) {
     btn.addEventListener('click', function () {
         WL.copy(btn.dataset.copyText);

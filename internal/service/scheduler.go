@@ -166,7 +166,7 @@ func (s *Scheduler) generateWeekly(ctx context.Context, start string) (string, e
 	if err != nil {
 		return "", err
 	}
-	content, err := s.Weekly.Generate(ctx, d, s.Settings.Get(SettingAutoWeeklyStyle, "normal"))
+	content, err := s.Weekly.Generate(ctx, d, s.Settings.Get(SettingAutoWeeklyStyle, "normal"), "")
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +185,7 @@ func (s *Scheduler) generateYearly(ctx context.Context, year int) (string, error
 	if err != nil {
 		return "", err
 	}
-	content, err := s.Annual.Generate(ctx, d, s.Settings.Get(SettingAutoYearlyStyle, "normal"))
+	content, err := s.Annual.Generate(ctx, d, s.Settings.Get(SettingAutoYearlyStyle, "normal"), "")
 	if err != nil {
 		return "", err
 	}

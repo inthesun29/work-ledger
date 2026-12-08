@@ -218,3 +218,17 @@ CREATE TABLE IF NOT EXISTS sessions (
     KEY ix_sessions_user (user_id),
     KEY ix_sessions_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- v2.4.0：个人访问令牌（MCP 使用；只保存 SHA-256 摘要；不参与备份恢复）
+CREATE TABLE IF NOT EXISTS user_api_tokens (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    token_hash CHAR(64) COLLATE utf8mb4_bin NOT NULL,
+    token_prefix VARCHAR(32) NOT NULL,
+    created_at VARCHAR(32) NOT NULL,
+    last_used_at VARCHAR(32) NULL,
+    UNIQUE KEY ux_user_api_tokens_hash (token_hash),
+    KEY ix_user_api_tokens_user (user_id),
+    CONSTRAINT fk_user_api_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

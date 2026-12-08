@@ -121,7 +121,7 @@ func (c *Controllers) weeklyGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Weekly.Generate(ctx.R.Context(), data, p.Style)
+	content, err := c.S.Weekly.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("周报生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())
@@ -221,7 +221,7 @@ func (c *Controllers) yearlyGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Annual.Generate(ctx.R.Context(), data, p.Style)
+	content, err := c.S.Annual.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("年度总结生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())
@@ -298,7 +298,7 @@ func (c *Controllers) periodGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Period.Generate(ctx.R.Context(), data, p.Style)
+	content, err := c.S.Period.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("时段总结生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())

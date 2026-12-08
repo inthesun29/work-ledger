@@ -68,6 +68,7 @@ type WeeklyGenerateInput struct {
 	Target       string
 	DepartmentID int64 // 旧参数，兼容
 	Style        string
+	Instructions string // 本次补充要求（可选）
 }
 
 func WeeklyGenerate(in Input) (any, error) {
@@ -77,6 +78,7 @@ func WeeklyGenerate(in Input) (any, error) {
 		Target:       v.Target("target"),
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
+		Instructions: v.Str("instructions", "本次补充要求", 500),
 	}
 	return out, v.Err()
 }
@@ -87,6 +89,7 @@ type YearlyGenerateInput struct {
 	Target       string
 	DepartmentID int64
 	Style        string
+	Instructions string
 }
 
 func YearlyGenerate(in Input) (any, error) {
@@ -96,6 +99,7 @@ func YearlyGenerate(in Input) (any, error) {
 		Target:       v.Target("target"),
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
+		Instructions: v.Str("instructions", "本次补充要求", 500),
 	}
 	return out, v.Err()
 }
@@ -106,6 +110,7 @@ type PeriodGenerateInput struct {
 	Target             string
 	DepartmentID       int64
 	Style              string
+	Instructions       string
 }
 
 func PeriodGenerate(in Input) (any, error) {
@@ -116,6 +121,7 @@ func PeriodGenerate(in Input) (any, error) {
 		Target:       v.Target("target"),
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
+		Instructions: v.Str("instructions", "本次补充要求", 500),
 	}
 	if out.StartDate != "" && out.EndDate != "" && out.EndDate < out.StartDate {
 		v.Fail("end_date", "结束日期不能早于开始日期。")
@@ -195,3 +201,61 @@ func AutoReport(in Input) (any, error) {
 }
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// PromptInput 管理员设置的写作要求（某一类总结）。
+type PromptInput struct {
+	Kind          string
+	Intro         string
+	StyleConcise  string
+	StyleNormal   string
+	StyleDetailed string
+	Structure     string
+	Extra         string
+}
+
+func Prompt(in Input) (any, error) {
+	v := New(in)
+	out := PromptInput{
+		Kind:          v.OneOf("kind", "总结类型", "", "weekly", "annual", "period"),
+		Intro:         v.Raw("intro"),
+		StyleConcise:  v.Raw("style_concise"),
+		StyleNormal:   v.Raw("style_normal"),
+		StyleDetailed: v.Raw("style_detailed"),
+		Structure:     v.Raw("structure"),
+		Extra:         v.Raw("extra"),
+	}
+	if out.Kind == "" {
+		v.Fail("kind", "请选择总结类型。")
+	}
+	return out, v.Err()
+}
+
+// PromptKindInput 恢复某类总结的默认写作要求。
+type PromptKindInput struct{ Kind string }
+
+func PromptKind(in Input) (any, error) {
+	v := New(in)
+	out := PromptKindInput{Kind: v.OneOf("kind", "总结类型", "", "weekly", "annual", "period")}
+	if out.Kind == "" {
+		v.Fail("kind", "请选择总结类型。")
+	}
+	return out, v.Err()
+}
+
+// MCPSettingInput 启用 / 关闭 MCP 服务。
+type MCPSettingInput struct{ Enabled bool }
+
+func MCPSetting(in Input) (any, error) {
+	v := New(in)
+	return MCPSettingInput{Enabled: v.Bool("mcp_enabled")}, v.Err()
+}
+
+// TokenCreateInput 生成个人访问令牌。
+type TokenCreateInput struct{ Name string }
+
+func TokenCreate(in Input) (any, error) {
+	v := New(in)
+	out := TokenCreateInput{Name: v.Raw("name")}
+	lenBetween(v, "name", "令牌名称", out.Name, 1, 50)
+	return out, v.Err()
+}
