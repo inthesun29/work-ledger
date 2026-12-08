@@ -18,10 +18,14 @@
         <div class="mb-3"><label class="form-label">写作风格</label>
             <div class="form-selectgroup">{{range .Styles}}<label class="form-selectgroup-item"><input type="radio" name="style" value="{{.value}}" class="form-selectgroup-input"{{if eq .value "normal"}} checked{{end}}><span class="form-selectgroup-label">{{.label}}</span></label>{{end}}</div>
         </div>
+        <div class="mb-3"><label class="form-label">长期提示词 <span class="text-secondary small">（可选，保存后每次生成都会自动使用）</span></label>
+            <textarea class="form-control" name="personal_prompt" rows="3" maxlength="1000" data-count-target="#gen-personal-count" placeholder="例如：按“已完成 / 进行中 / 下周计划”三部分写；语气正式">{{.PersonalPrompt}}</textarea>
+            <div class="form-hint d-flex justify-content-between"><span>只对你自己生成的总结有效；点“一键生成”时自动保存。清空后保存即不再使用。</span><span><span id="gen-personal-count">0</span>/1000</span></div></div>
         <div class="mb-3"><label class="form-label">本次补充要求 <span class="text-secondary small">（可选，只对本次生成有效）</span></label>
             <textarea class="form-control" name="instructions" rows="3" maxlength="500" data-count-target="#gen-ins-count" placeholder="例如：重点写机房改造进展；用第三人称；每节不超过 5 条"></textarea>
-            <div class="form-hint d-flex justify-content-between"><span>会和管理员设置的写作要求一起发给 AI，不能违反“不得编造”等固定规则。</span><span><span id="gen-ins-count">0</span>/500</span></div></div>
+            <div class="form-hint d-flex justify-content-between"><span>下次生成时会自动清空。与长期提示词冲突时以本次为准；都不能违反“不得编造”等固定规则。</span><span><span id="gen-ins-count">0</span>/500</span></div></div>
         <button type="submit" class="btn btn-primary w-100"{{if not .AIReady}} disabled{{end}}>{{icon "spark"}}一键生成总结</button>
+        <button type="submit" class="btn btn-link w-100 mt-1" data-action="save_prompt">只保存长期提示词，不生成</button>
         <div class="form-hint mt-2">生成通常需要 10 秒到 2 分钟，请耐心等待，不要关闭页面。</div>
     </div>
 </div>{{end}}

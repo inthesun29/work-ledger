@@ -232,3 +232,12 @@ CREATE TABLE IF NOT EXISTS user_api_tokens (
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_user_api_tokens_hash ON user_api_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS ix_user_api_tokens_user ON user_api_tokens(user_id);
+
+-- v2.5.0：个人长期提示词（每人按总结类型各一份；参与备份恢复，删除用户时级联删除）
+CREATE TABLE IF NOT EXISTS user_prompts (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('weekly', 'annual', 'period')),
+    content TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, kind)
+);

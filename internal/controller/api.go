@@ -198,9 +198,9 @@ func (c *Controllers) apiWeeklySummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"week_start": d.WeekStart, "week_end": d.WeekEnd, "scope": d.Scope,
-			"summary": d.Summary, "messages": c.S.Weekly.Prompt(d, style, extra), "dry_run": true}}, nil
+			"summary": d.Summary, "messages": c.S.Weekly.Prompt(d, style, "", extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Weekly.Generate(r.Context(), d, style, extra)
+	content, err := c.S.Weekly.Generate(r.Context(), d, style, "", extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 周报生成失败", "err", err)
 		return nil, aiFailed("周报", err)
@@ -268,9 +268,9 @@ func (c *Controllers) apiYearlySummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"year": d.Year, "period": d.Period, "scope": d.Scope,
-			"summary": d.Summary, "messages": c.S.Annual.Prompt(d, style, extra), "dry_run": true}}, nil
+			"summary": d.Summary, "messages": c.S.Annual.Prompt(d, style, "", extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Annual.Generate(r.Context(), d, style, extra)
+	content, err := c.S.Annual.Generate(r.Context(), d, style, "", extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 年度总结生成失败", "err", err)
 		return nil, aiFailed("年度总结", err)
@@ -333,9 +333,9 @@ func (c *Controllers) apiPeriodSummary(w http.ResponseWriter, r *http.Request, i
 	}
 	if dryRun {
 		return map[string]any{"ok": true, "data": map[string]any{"start_date": d.StartDate, "end_date": d.EndDate, "period": d.Period,
-			"scope": d.Scope, "summary": d.Summary, "messages": c.S.Period.Prompt(d, style, extra), "dry_run": true}}, nil
+			"scope": d.Scope, "summary": d.Summary, "messages": c.S.Period.Prompt(d, style, "", extra), "dry_run": true}}, nil
 	}
-	content, err := c.S.Period.Generate(r.Context(), d, style, extra)
+	content, err := c.S.Period.Generate(r.Context(), d, style, "", extra)
 	if err != nil {
 		c.S.Core.Log.Error("API 时段总结生成失败", "err", err)
 		return nil, aiFailed("时段总结", err)

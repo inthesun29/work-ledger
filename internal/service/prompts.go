@@ -1,10 +1,12 @@
 package service
 
 import (
+	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"work-ledger/internal/apperr"
+	"work-ledger/internal/db"
 )
 
 // PromptTemplate 生成总结时可由管理员自定义的“写作要求”部分（存于 app_settings，空值表示使用默认）。
@@ -16,9 +18,10 @@ type PromptTemplate struct {
 	Extra     string            // 额外写作要求（默认为空）
 }
 
-// PromptFieldMax 每项自定义内容的最大字数；ExtraInstructionMax 为生成时“本次补充要求”的最大字数。
+// PromptFieldMax 每项自定义内容的最大字数；UserPromptMax 为个人长期提示词；ExtraInstructionMax 为“本次补充要求”。
 const (
 	PromptFieldMax      = 2000
+	UserPromptMax       = 1000
 	ExtraInstructionMax = 500
 )
 
@@ -188,4 +191,28 @@ func CleanExtraInstruction(v string) (string, error) {
 		return "", apperr.Validation(map[string]string{"instructions": "本次补充要求不能超过 500 字。"})
 	}
 	return v, nil
+}
+
+// UserPrompt 某人在某类总结上保存的长期提示词（未保存为空）。
+func (c *Core) UserPrompt(userID int64, kind ReportKind) (string, error) {
+	v, err := db.Value(c.DB, "SELECT content FROM user_prompts WHERE user_id = ? AND kind = ?", userID, promptKindKey(kind))
+	if err != nil || v == nil {
+		return "", err
+	}
+	return fmt.Sprint(v), nil
+}
+
+// SaveUserPrompt 保存个人长期提示词；清空即删除（不再使用）。
+func (c *Core) SaveUserPrompt(userID int64, kind ReportKind, content string) error {
+	content = strings.TrimSpace(strings.ReplaceAll(content, "\r\n", "\n"))
+	if utf8.RuneCountInString(content) > UserPromptMax {
+		return apperr.Validation(map[string]string{"personal_prompt": "长期提示词不能超过 1000 字。"})
+	}
+	if content == "" {
+		_, err := db.Exec(c.DB, "DELETE FROM user_prompts WHERE user_id = ? AND kind = ?", userID, promptKindKey(kind))
+		return err
+	}
+	_, err := db.Exec(c.DB, `INSERT INTO user_prompts (user_id, kind, content, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(user_id, kind) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`, userID, promptKindKey(kind), content, now())
+	return err
 }

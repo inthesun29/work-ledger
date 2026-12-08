@@ -315,7 +315,7 @@ func mcpToolDefs() []map[string]any {
 			"kind": enumProp("总结类型", "weekly", "annual", "period"), "limit": prop("integer", "条数 1-50，默认 10")}, "kind"), "annotations": ro},
 		{"name": "get_report", "description": "查看一份已保存的总结全文。", "inputSchema": obj(map[string]any{
 			"kind": enumProp("总结类型", "weekly", "annual", "period"), "id": prop("integer", "总结 id")}, "kind", "id"), "annotations": ro},
-		{"name": "generate_summary", "description": "用本系统配置的 AI 生成总结并保存到历史记录（使用管理员设置的写作要求，可附带本次补充要求）。耗时 10 秒到 2 分钟。",
+		{"name": "generate_summary", "description": "用本系统配置的 AI 生成总结并保存到历史记录（使用管理员的写作要求和令牌持有人保存的长期提示词，可附带本次补充要求）。耗时 10 秒到 2 分钟。",
 			"inputSchema": obj(withProps(mcpReportProps, map[string]any{
 				"style":        enumProp("写作风格", "concise", "normal", "detailed"),
 				"instructions": prop("string", "本次补充要求，最多 500 字"),
@@ -566,14 +566,19 @@ func (c *Controllers) mcpGenerate(ctx context.Context, user service.Row, args va
 	if err != nil {
 		return nil, err
 	}
+	kind, _ := service.PromptKindByKey(p.Kind)
+	personal, err := c.S.Core.UserPrompt(user.Int("id"), kind) // 令牌持有人保存的长期提示词
+	if err != nil {
+		return nil, err
+	}
 	var content string
 	switch p.Kind {
 	case "annual":
-		content, err = c.S.Annual.Generate(ctx, d, p.Style, p.Instructions)
+		content, err = c.S.Annual.Generate(ctx, d, p.Style, personal, p.Instructions)
 	case "period":
-		content, err = c.S.Period.Generate(ctx, d, p.Style, p.Instructions)
+		content, err = c.S.Period.Generate(ctx, d, p.Style, personal, p.Instructions)
 	default:
-		content, err = c.S.Weekly.Generate(ctx, d, p.Style, p.Instructions)
+		content, err = c.S.Weekly.Generate(ctx, d, p.Style, personal, p.Instructions)
 	}
 	if err != nil {
 		c.S.Core.Log.Error("MCP 总结生成失败", "kind", p.Kind, "user", user.Str("username"), "err", err)

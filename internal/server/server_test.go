@@ -55,13 +55,16 @@ func (c *client) post(path, ctype, body string, withCSRF bool) (int, string) {
 	return resp.StatusCode, string(b)
 }
 
-func setup(t *testing.T) (*httptest.Server, string) {
+func setup(t *testing.T, opts ...func(*config.Config)) (*httptest.Server, string) {
 	home := t.TempDir()
 	cfg, err := config.Load(home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg.AI.APIToken = "tok"
+	for _, o := range opts {
+		o(cfg)
+	}
 	dbtest.Apply(cfg, dbtest.Options(t, home))
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d, s, err := Bootstrap(cfg, log)
@@ -673,5 +676,85 @@ func TestPromptSettingsAndAPIInstructions(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("api dry_run missing %q: %s", want, b)
 		}
+	}
+}
+
+// echoAI 假的 AI 服务：把收到的用户提示词原样作为“总结”返回，便于检查提示词内容。
+func echoAI(t *testing.T) func(*config.Config) {
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		text := ""
+		if len(req.Messages) > 1 {
+			text = req.Messages[1].Content
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []map[string]any{{"message": map[string]any{"role": "assistant", "content": text}}}})
+	}))
+	t.Cleanup(ai.Close)
+	return func(c *config.Config) {
+		c.AI.BaseURL, c.AI.APIKey, c.AI.Model = ai.URL, "test-key", "echo"
+	}
+}
+
+// 个人长期提示词：仅保存、生成时自动保存并使用、清空即不再使用、不同用户互不影响、MCP 生成也会带上。
+func TestPersonalLongTermPrompt(t *testing.T) {
+	srv, demo := setup(t, echoAI(t))
+	admin := login(t, srv, "admin", "Admin12345")
+	emp := login(t, srv, "wangwu", demo)
+
+	if code, body := emp.post("/reports/weekly/ajax", "application/json", `{"action":"save_prompt","personal_prompt":"按已完成、进行中、下周计划三部分写"}`, true); code != 200 {
+		t.Fatalf("save personal prompt: %d %s", code, body)
+	}
+	if _, page := emp.get("/reports/weekly"); !strings.Contains(page, "按已完成、进行中、下周计划三部分写</textarea>") {
+		t.Fatal("weekly page should prefill the saved personal prompt")
+	}
+	if _, page := emp.get("/reports/yearly"); strings.Contains(page, "按已完成、进行中、下周计划三部分写") {
+		t.Fatal("personal prompt should be per report kind")
+	}
+	if _, page := admin.get("/reports/weekly"); strings.Contains(page, "按已完成、进行中、下周计划三部分写") {
+		t.Fatal("personal prompt should be per user")
+	}
+	// 生成时：表单里改过的长期提示词自动保存并使用，本次补充要求也带上
+	code, body := emp.post("/reports/weekly/ajax", "application/json", `{"action":"generate","week_start":"2026-10-26","style":"normal","personal_prompt":"语气正式，分三部分","instructions":"重点写机房巡检"}`, true)
+	if code != 200 {
+		t.Fatalf("generate: %d %s", code, body)
+	}
+	var res struct {
+		Redirect string `json:"redirect"`
+	}
+	_ = json.Unmarshal([]byte(body), &res)
+	_, report := emp.get(res.Redirect)
+	for _, want := range []string{"【个人长期要求】", "语气正式，分三部分", "【本次补充要求】", "重点写机房巡检", "优先级：本次补充要求 &gt; 个人长期要求"} {
+		if !strings.Contains(report, want) {
+			t.Fatalf("generated prompt missing %q", want)
+		}
+	}
+	if _, page := emp.get("/reports/weekly"); !strings.Contains(page, "语气正式，分三部分</textarea>") || strings.Contains(page, "重点写机房巡检</textarea>") {
+		t.Fatal("long-term prompt should be saved and the one-off instruction cleared")
+	}
+	// MCP 生成使用令牌持有人的长期提示词
+	admin.post("/settings/ajax", "application/json", `{"action":"save_mcp","mcp_enabled":true}`, true)
+	_, body = emp.post("/security/ajax", "application/json", `{"action":"create_token","name":"t"}`, true)
+	var tk struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	_ = json.Unmarshal([]byte(body), &tk)
+	gen := mcpTool(t, srv.URL, tk.Data.Token, "generate_summary", `{"kind":"weekly","week_start":"2026-10-26"}`)
+	if gen["isError"] == true || !strings.Contains(gen["structuredContent"].(map[string]any)["content"].(string), "语气正式，分三部分") {
+		t.Fatalf("mcp generate should use personal prompt: %v", gen)
+	}
+	// 清空后保存即不再使用
+	emp.post("/reports/weekly/ajax", "application/json", `{"action":"save_prompt","personal_prompt":""}`, true)
+	gen = mcpTool(t, srv.URL, tk.Data.Token, "generate_summary", `{"kind":"weekly","week_start":"2026-10-26"}`)
+	if strings.Contains(gen["structuredContent"].(map[string]any)["content"].(string), "【个人长期要求】") {
+		t.Fatal("cleared personal prompt still used")
 	}
 }

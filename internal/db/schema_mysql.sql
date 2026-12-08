@@ -232,3 +232,13 @@ CREATE TABLE IF NOT EXISTS user_api_tokens (
     KEY ix_user_api_tokens_user (user_id),
     CONSTRAINT fk_user_api_tokens_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- v2.5.0：个人长期提示词
+CREATE TABLE IF NOT EXISTS user_prompts (
+    user_id BIGINT NOT NULL,
+    kind VARCHAR(16) NOT NULL CHECK (kind IN ('weekly', 'annual', 'period')),
+    content TEXT NOT NULL,
+    updated_at VARCHAR(32) NOT NULL,
+    PRIMARY KEY (user_id, kind),
+    CONSTRAINT fk_user_prompts_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

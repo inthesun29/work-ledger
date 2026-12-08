@@ -69,6 +69,8 @@ type WeeklyGenerateInput struct {
 	DepartmentID int64 // 旧参数，兼容
 	Style        string
 	Instructions string // 本次补充要求（可选）
+	Personal     string // 个人长期提示词（生成时自动保存）
+	HasPersonal  bool   // 表单是否带了长期提示词字段
 }
 
 func WeeklyGenerate(in Input) (any, error) {
@@ -79,6 +81,8 @@ func WeeklyGenerate(in Input) (any, error) {
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
 		Instructions: v.Str("instructions", "本次补充要求", 500),
+		Personal:     v.Str("personal_prompt", "长期提示词", 1000),
+		HasPersonal:  v.Has("personal_prompt"),
 	}
 	return out, v.Err()
 }
@@ -90,6 +94,8 @@ type YearlyGenerateInput struct {
 	DepartmentID int64
 	Style        string
 	Instructions string
+	Personal     string
+	HasPersonal  bool
 }
 
 func YearlyGenerate(in Input) (any, error) {
@@ -100,6 +106,8 @@ func YearlyGenerate(in Input) (any, error) {
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
 		Instructions: v.Str("instructions", "本次补充要求", 500),
+		Personal:     v.Str("personal_prompt", "长期提示词", 1000),
+		HasPersonal:  v.Has("personal_prompt"),
 	}
 	return out, v.Err()
 }
@@ -111,6 +119,8 @@ type PeriodGenerateInput struct {
 	DepartmentID       int64
 	Style              string
 	Instructions       string
+	Personal           string
+	HasPersonal        bool
 }
 
 func PeriodGenerate(in Input) (any, error) {
@@ -122,6 +132,8 @@ func PeriodGenerate(in Input) (any, error) {
 		DepartmentID: v.ID("department_id"),
 		Style:        v.OneOf("style", "写作风格", "normal", "concise", "normal", "detailed"),
 		Instructions: v.Str("instructions", "本次补充要求", 500),
+		Personal:     v.Str("personal_prompt", "长期提示词", 1000),
+		HasPersonal:  v.Has("personal_prompt"),
 	}
 	if out.StartDate != "" && out.EndDate != "" && out.EndDate < out.StartDate {
 		v.Fail("end_date", "结束日期不能早于开始日期。")
@@ -258,4 +270,12 @@ func TokenCreate(in Input) (any, error) {
 	out := TokenCreateInput{Name: v.Raw("name")}
 	lenBetween(v, "name", "令牌名称", out.Name, 1, 50)
 	return out, v.Err()
+}
+
+// PersonalPromptInput 仅保存个人长期提示词（总结类型由请求地址决定）。
+type PersonalPromptInput struct{ Content string }
+
+func PersonalPrompt(in Input) (any, error) {
+	v := New(in)
+	return PersonalPromptInput{Content: v.Str("personal_prompt", "长期提示词", 1000)}, v.Err()
 }

@@ -16,7 +16,9 @@ jobs:
       - name: 开发约束检查
         run: bash scripts/check-rules.sh
       - name: gofmt
-        run: test -z "$(gofmt -l cmd internal web | tee /dev/stderr)"
+        run: |
+          out=$(gofmt -l cmd internal web)
+          if [ -n "$out" ]; then gofmt -d $out; exit 1; fi
       - name: go vet
         run: go vet ./...
       - name: go vet (windows)

@@ -18,23 +18,30 @@ func (c *Controllers) registerReports(app *web.App) {
 	app.Page("/reports/weekly/export", web.Login, c.weeklyExport)
 	app.Page("/reports/weekly/{id}", web.Login, c.weeklyShow)
 	app.Ajax("/reports/weekly/ajax", web.Login, web.Actions{
-		"generate": {Validate: validator.WeeklyGenerate, Handle: c.weeklyGenerate},
+		"generate":    {Validate: validator.WeeklyGenerate, Handle: c.weeklyGenerate},
+		"save_prompt": {Validate: validator.PersonalPrompt, Handle: c.savePersonalPrompt(service.KindWeekly)},
 	})
 	app.Page("/reports/yearly", web.Login, c.yearlyPage)
 	app.Page("/reports/yearly/{id}", web.Login, c.yearlyShow)
 	app.Ajax("/reports/yearly/ajax", web.Login, web.Actions{
-		"generate": {Validate: validator.YearlyGenerate, Handle: c.yearlyGenerate},
+		"generate":    {Validate: validator.YearlyGenerate, Handle: c.yearlyGenerate},
+		"save_prompt": {Validate: validator.PersonalPrompt, Handle: c.savePersonalPrompt(service.KindAnnual)},
 	})
 	app.Page("/reports/period", web.Login, c.periodPage)
 	app.Page("/reports/period/{id}", web.Login, c.periodShow)
 	app.Ajax("/reports/period/ajax", web.Login, web.Actions{
-		"generate": {Validate: validator.PeriodGenerate, Handle: c.periodGenerate},
+		"generate":    {Validate: validator.PeriodGenerate, Handle: c.periodGenerate},
+		"save_prompt": {Validate: validator.PersonalPrompt, Handle: c.savePersonalPrompt(service.KindPeriod)},
 	})
 }
 
 // reportCommon 三类报告页共用的数据。
-func (c *Controllers) reportCommon(ctx *web.Ctx, t service.ReportTarget, data *service.ReportData) (map[string]any, error) {
+func (c *Controllers) reportCommon(ctx *web.Ctx, kind service.ReportKind, t service.ReportTarget, data *service.ReportData) (map[string]any, error) {
 	groups, err := c.S.Core.ReportTargetOptions(ctx.User)
+	if err != nil {
+		return nil, err
+	}
+	personal, err := c.S.Core.UserPrompt(ctx.UserID(), kind)
 	if err != nil {
 		return nil, err
 	}
@@ -44,12 +51,37 @@ func (c *Controllers) reportCommon(ctx *web.Ctx, t service.ReportTarget, data *s
 	}
 	return map[string]any{
 		"Data": data, "TargetGroups": groups, "TargetKey": t.Key(ctx.UserID()), "IsPersonal": t.EmployeeID > 0,
-		"AIReady": c.S.AI.Configured(), "Preview": preview, "Styles": reportStyles,
+		"AIReady": c.S.AI.Configured(), "Preview": preview, "Styles": reportStyles, "PersonalPrompt": personal,
 	}, nil
 }
 
 var reportStyles = []map[string]string{
 	{"value": "concise", "label": "精简"}, {"value": "normal", "label": "标准"}, {"value": "detailed", "label": "详细"},
+}
+
+// personalForGenerate 生成时自动保存表单中的长期提示词并返回；表单未带该字段时使用已保存的。
+func (c *Controllers) personalForGenerate(ctx *web.Ctx, kind service.ReportKind, has bool, content string) (string, error) {
+	if !has {
+		return c.S.Core.UserPrompt(ctx.UserID(), kind)
+	}
+	if err := c.S.Core.SaveUserPrompt(ctx.UserID(), kind, content); err != nil {
+		return "", err
+	}
+	return content, nil
+}
+
+// savePersonalPrompt 仅保存个人长期提示词（不生成）。
+func (c *Controllers) savePersonalPrompt(kind service.ReportKind) func(*web.Ctx, any) (any, error) {
+	return func(ctx *web.Ctx, in any) (any, error) {
+		p := in.(validator.PersonalPromptInput)
+		if err := c.S.Core.SaveUserPrompt(ctx.UserID(), kind, p.Content); err != nil {
+			return nil, err
+		}
+		if p.Content == "" {
+			return web.Result{Message: "已清空长期提示词，之后生成时不再使用。"}, nil
+		}
+		return web.Result{Message: "长期提示词已保存，之后每次生成都会自动使用。"}, nil
+	}
 }
 
 func (c *Controllers) requireAI() error {
@@ -75,7 +107,7 @@ func (c *Controllers) weeklyPage(ctx *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	view, err := c.reportCommon(ctx, t, data)
+	view, err := c.reportCommon(ctx, service.KindWeekly, t, data)
 	if err != nil {
 		return err
 	}
@@ -121,7 +153,11 @@ func (c *Controllers) weeklyGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Weekly.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
+	personal, err := c.personalForGenerate(ctx, service.KindWeekly, p.HasPersonal, p.Personal)
+	if err != nil {
+		return nil, err
+	}
+	content, err := c.S.Weekly.Generate(ctx.R.Context(), data, p.Style, personal, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("周报生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())
@@ -190,7 +226,7 @@ func (c *Controllers) yearlyPage(ctx *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	view, err := c.reportCommon(ctx, t, data)
+	view, err := c.reportCommon(ctx, service.KindAnnual, t, data)
 	if err != nil {
 		return err
 	}
@@ -221,7 +257,11 @@ func (c *Controllers) yearlyGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Annual.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
+	personal, err := c.personalForGenerate(ctx, service.KindAnnual, p.HasPersonal, p.Personal)
+	if err != nil {
+		return nil, err
+	}
+	content, err := c.S.Annual.Generate(ctx.R.Context(), data, p.Style, personal, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("年度总结生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())
@@ -264,7 +304,7 @@ func (c *Controllers) periodPage(ctx *web.Ctx) error {
 	if err != nil {
 		return err
 	}
-	view, err := c.reportCommon(ctx, t, data)
+	view, err := c.reportCommon(ctx, service.KindPeriod, t, data)
 	if err != nil {
 		return err
 	}
@@ -298,7 +338,11 @@ func (c *Controllers) periodGenerate(ctx *web.Ctx, in any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := c.S.Period.Generate(ctx.R.Context(), data, p.Style, p.Instructions)
+	personal, err := c.personalForGenerate(ctx, service.KindPeriod, p.HasPersonal, p.Personal)
+	if err != nil {
+		return nil, err
+	}
+	content, err := c.S.Period.Generate(ctx.R.Context(), data, p.Style, personal, p.Instructions)
 	if err != nil {
 		c.S.Core.Log.Error("时段总结生成失败", "err", err)
 		return nil, apperr.New("生成失败：" + err.Error())

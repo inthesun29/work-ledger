@@ -53,6 +53,7 @@ var backupTables = []struct {
 	{"annual_reports", []string{"id", "report_year", "department_id", "employee_id", "scope_label", "content", "source", "model", "created_by", "created_at"}, []string{"team_leader_id"}},
 	{"period_reports", []string{"id", "start_date", "end_date", "period_label", "department_id", "employee_id", "scope_label", "content", "source", "model", "created_by", "created_at"}, []string{"team_leader_id"}},
 	{"app_settings", []string{"name", "value", "updated_at"}, nil},
+	{"user_prompts", []string{"user_id", "kind", "content", "updated_at"}, nil}, // v2.5.0 新增（整表可选）
 }
 
 // idTables 带自增 id 的业务表（恢复后需同步 PostgreSQL 序列）。
@@ -63,12 +64,12 @@ var idTables = []string{"departments", "positions", "users", "work_categories", 
 var secretSettings = []string{SettingFTPPassword}
 
 // optionalTables Go 版新增的整张表：PHP 版备份中没有，恢复时允许缺失。
-var optionalTables = map[string]bool{"positions": true}
+var optionalTables = map[string]bool{"positions": true, "user_prompts": true}
 
 var deleteOrder = []string{"work_record_participants", "weekly_reports", "annual_reports", "period_reports", "work_records",
-	"project_categories", "work_categories", "users", "positions", "app_settings"}
+	"project_categories", "work_categories", "user_prompts", "users", "positions", "app_settings"}
 var insertOrder = []string{"positions", "users", "work_categories", "project_categories", "work_records", "work_record_participants",
-	"weekly_reports", "annual_reports", "period_reports", "app_settings"}
+	"weekly_reports", "annual_reports", "period_reports", "app_settings", "user_prompts"}
 
 // tableCols 返回导出/写入使用的全部字段（必需字段 + 可选字段）。
 func tableCols(name string) []string {
@@ -88,6 +89,8 @@ func orderBy(table string) string {
 		return " ORDER BY name"
 	case "work_record_participants":
 		return " ORDER BY work_record_id, user_id"
+	case "user_prompts":
+		return " ORDER BY user_id, kind"
 	}
 	return " ORDER BY id"
 }

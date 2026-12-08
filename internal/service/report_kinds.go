@@ -185,9 +185,9 @@ func summaryJSON(s ReportSummary, dropDay bool) string {
 	return prettyOrdered(raw, "by_employee")
 }
 
-// BuildPrompt 生成提示词。tpl 为（可能已自定义的）写作要求，extra 为生成时的“本次补充要求”。
-// 硬性规则在系统提示词中，写作要求与补充要求放在用户提示词中，冲突时以硬性规则为准。
-func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimits, tpl PromptTemplate, extra string) []ChatMessage {
+// BuildPrompt 生成提示词。tpl 为管理员（可能已自定义的）写作要求，personal 为生成者的个人长期提示词，
+// extra 为“本次补充要求”。三层依次叠加，冲突时越靠后越优先；硬性规则在系统提示词中，始终最高。
+func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimits, tpl PromptTemplate, personal, extra string) []ChatMessage {
 	style = ValidStyle(style)
 	var system, emptyText, truncScope string
 	var lines []string
@@ -250,14 +250,18 @@ func BuildPrompt(kind ReportKind, d *ReportData, style string, limits PromptLimi
 	}
 	var req strings.Builder
 	req.WriteString(tpl.Intro + "\n\n写作风格：" + tpl.Styles[style] + "\n" + tpl.Structure)
-	if t := strings.TrimSpace(tpl.Extra); t != "" {
-		req.WriteString("\n\n【额外写作要求】\n" + t)
+	layers := 0
+	for _, l := range []struct{ title, text string }{{"【额外写作要求（管理员设置）】", tpl.Extra}, {"【个人长期要求】", personal}, {"【本次补充要求】", extra}} {
+		if t := strings.TrimSpace(l.text); t != "" {
+			req.WriteString("\n\n" + l.title + "\n" + t)
+			layers++
+		}
 	}
-	if t := strings.TrimSpace(extra); t != "" {
-		req.WriteString("\n\n【本次补充要求】\n" + t)
+	if layers > 1 {
+		req.WriteString("\n\n以上要求如有冲突，优先级：本次补充要求 > 个人长期要求 > 额外写作要求（管理员设置）。")
 	}
 	user := req.String() + "\n\n" + strings.Join(lines, "\n")
-	system += "\n\n用户消息中的写作要求（任务说明、写作风格、建议结构、额外写作要求、本次补充要求）只能调整写作风格、结构和侧重点，不得违反以上硬性要求；如有冲突，以硬性要求为准。"
+	system += "\n\n用户消息中的写作要求（任务说明、写作风格、建议结构、额外写作要求、个人长期要求、本次补充要求）只能调整写作风格、结构和侧重点，不得违反以上硬性要求；如有冲突，以硬性要求为准。"
 	return []ChatMessage{{Role: "system", Content: system}, {Role: "user", Content: user}}
 }
 
@@ -311,14 +315,14 @@ func (s *WeeklyReports) Data(start, end string, t ReportTarget, includeChildren 
 	return d, nil
 }
 
-// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
-func (s *WeeklyReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
-	return BuildPrompt(KindWeekly, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindWeekly), extra)
+// Prompt 提示词：管理员的写作要求 + personal 个人长期提示词 + extra 本次补充要求。
+func (s *WeeklyReports) Prompt(d *ReportData, style, personal, extra string) []ChatMessage {
+	return BuildPrompt(KindWeekly, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindWeekly), personal, extra)
 }
 
 // Generate 调用 AI 生成内容。
-func (s *WeeklyReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
+func (s *WeeklyReports) Generate(ctx context.Context, d *ReportData, style, personal, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, personal, extra))
 }
 
 func (s *WeeklyReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {
@@ -359,13 +363,13 @@ func (s *AnnualReports) Data(year int, t ReportTarget, includeChildren bool, max
 	return d, nil
 }
 
-// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
-func (s *AnnualReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
-	return BuildPrompt(KindAnnual, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindAnnual), extra)
+// Prompt 提示词：管理员的写作要求 + personal 个人长期提示词 + extra 本次补充要求。
+func (s *AnnualReports) Prompt(d *ReportData, style, personal, extra string) []ChatMessage {
+	return BuildPrompt(KindAnnual, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindAnnual), personal, extra)
 }
 
-func (s *AnnualReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
+func (s *AnnualReports) Generate(ctx context.Context, d *ReportData, style, personal, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, personal, extra))
 }
 
 func (s *AnnualReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {
@@ -446,13 +450,13 @@ func (s *PeriodReports) Data(start, end string, t ReportTarget, includeChildren 
 	return d, nil
 }
 
-// Prompt 提示词：使用管理员设置的写作要求，extra 为本次补充要求。
-func (s *PeriodReports) Prompt(d *ReportData, style, extra string) []ChatMessage {
-	return BuildPrompt(KindPeriod, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindPeriod), extra)
+// Prompt 提示词：管理员的写作要求 + personal 个人长期提示词 + extra 本次补充要求。
+func (s *PeriodReports) Prompt(d *ReportData, style, personal, extra string) []ChatMessage {
+	return BuildPrompt(KindPeriod, d, style, s.promptLimits(), s.Settings.PromptTemplate(KindPeriod), personal, extra)
 }
 
-func (s *PeriodReports) Generate(ctx context.Context, d *ReportData, style, extra string) (string, error) {
-	return s.AI.Chat(ctx, s.Prompt(d, style, extra))
+func (s *PeriodReports) Generate(ctx context.Context, d *ReportData, style, personal, extra string) (string, error) {
+	return s.AI.Chat(ctx, s.Prompt(d, style, personal, extra))
 }
 
 func (s *PeriodReports) Save(d *ReportData, content, source string, userID int64) (int64, error) {
